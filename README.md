@@ -1,0 +1,43 @@
+# Lancet
+
+A small screenshot tool for Windows, written in [Blood](https://blood-lang.org/). A lancet is the blade used to take a blood sample.
+
+Run `lancet.exe`. The screen freezes and dims, then:
+
+| Action | Takes |
+| --- | --- |
+| Drag | A region |
+| Click a window | That window, whole, even if another one covers part of it |
+| Click the desktop | The full screen |
+| <kbd>F</kbd> | The full screen, from anywhere |
+| <kbd>Esc</kbd> or right-click | Nothing, it cancels |
+
+The picture is copied to the clipboard and saved to `Snips` on your Desktop. To save it elsewhere, pass a path: `lancet.exe C:\shots\one.png`.
+
+Exit codes: 0 saved and copied, 1 cancelled, 2 failed.
+
+## Build
+
+You need Windows x86-64, Blood 0.0.30 and LLVM (clang and lld). Blood's Windows support is experimental.
+
+```powershell
+$env:PATH = "C:\path\to\blood\bin;C:\path\to\llvm\bin;$env:PATH"
+$env:BLOOD_CC = "C:\path\to\llvm\bin\clang.exe"
+powershell -ExecutionPolicy Bypass -File build.ps1
+```
+
+`build.ps1` checks, tests, lints and builds `lancet.exe`.
+
+`e2e.ps1` tests the built app on a random pattern. It takes over the screen, mouse, keyboard and clipboard for about 40 seconds:
+
+```powershell
+powershell -STA -ExecutionPolicy Bypass -File e2e.ps1
+```
+
+## Known limits
+
+- The hover preview shows what is on the screen, so a covered window only appears whole in the final picture.
+- If a covered window is frozen or Windows cannot draw it, you get its visible pixels.
+- More than one monitor is not tested.
+- A failed save shows no message when the app is started with a double-click.
+- Windows Defender's Controlled folder access can block saving to protected folders.

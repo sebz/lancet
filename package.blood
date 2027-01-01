@@ -1,0 +1,25 @@
+Package {
+    name: "lancet"
+    version: "0.1.0"
+    entry: "lancet.main"
+    deps: [Dep { name: "image", source: .Blood }]
+    ffi: Ffi {
+        symbols: [
+            "GetSystemMetrics", "GetModuleHandleW", "GetDC", "CreateWindowExW", "ShowWindow",
+            "SetForegroundWindow", "GetMessageW", "TranslateMessage", "DispatchMessageW",
+            "InvalidateRect", "ValidateRect", "SetCapture", "ReleaseCapture", "LoadCursorW",
+            "SetCursor", "SetClassLongPtrW", "FrameRect", "OpenClipboard", "EmptyClipboard",
+            "SetClipboardData", "CloseClipboard", "RegisterClipboardFormatW", "CreateCompatibleDC",
+            "CreateCompatibleBitmap", "SelectObject", "BitBlt", "GdiAlphaBlend", "GetStockObject",
+            "GetDIBits", "GlobalAlloc", "GlobalLock", "GlobalUnlock", "RtlMoveMemory", "GetLastError",
+            "GetCursorPos", "GetTopWindow", "GetWindow", "IsWindowVisible", "IsIconic",
+            "GetWindowLongPtrW", "GetLayeredWindowAttributes", "GetClassNameW", "DwmGetWindowAttribute",
+            "GetWindowRect", "IsHungAppWindow", "PrintWindow",
+            "GetDpiForWindow", "MonitorFromWindow", "GetDpiForMonitor", "SetStretchBltMode", "StretchBlt", "SHGetFolderPathW",
+        ]
+        windows: Link {
+            libs: ["user32", "gdi32", "kernel32", "shell32", "dwmapi", "shcore"]
+            ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
+        }
+    }
+}

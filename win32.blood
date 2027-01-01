@@ -1,0 +1,99 @@
+namespace lancet
+
+/// Same layout as the Win32 `RECT`: edges, not a size.
+@repr(C) @derive(Copy)
+pub struct WinRect {
+    pub left: i32
+    pub top: i32
+    pub right: i32
+    pub bottom: i32
+}
+
+@repr(C) @derive(Copy)
+pub struct WinPoint {
+    pub x: i32 = 0
+    pub y: i32 = 0
+}
+
+@repr(C) @derive(Copy)
+pub struct WinMsg {
+    pub hwnd: u64 = 0
+    pub message: u32 = 0
+    pub wparam: u64 = 0
+    pub lparam: u64 = 0
+    pub time: u32 = 0
+    pub x: i32 = 0
+    pub y: i32 = 0
+}
+
+@repr(C) @derive(Copy)
+pub struct BitmapInfo {
+    pub size: u32 = 40
+    pub width: i32
+    pub height: i32
+    pub planes: u16 = 1
+    pub bit_count: u16 = 32
+    pub compression: u32 = 0
+    pub size_image: u32 = 0
+    pub x_ppm: i32 = 0
+    pub y_ppm: i32 = 0
+    pub clr_used: u32 = 0
+    pub clr_important: u32 = 0
+}
+
+/// Handles are plain `u64`; 0 is NULL.
+pub extern service Win32 {
+    fn system_metric(index: i32) -> i32 = "GetSystemMetrics"
+    fn module_handle(name: u64) -> u64 = "GetModuleHandleW"
+    fn get_dc(hwnd: u64) -> u64 = "GetDC"
+    fn create_window(ex_style: u32, @ptr class: [u16], @ptr title: [u16], style: u32, x: i32, y: i32, w: i32, h: i32, parent: u64, menu: u64, instance: u64, param: u64) -> u64 = "CreateWindowExW"
+    fn show_window(hwnd: u64, cmd: i32) -> i32 = "ShowWindow"
+    fn set_foreground(hwnd: u64) -> i32 = "SetForegroundWindow"
+    fn get_message(mut msg: WinMsg, hwnd: u64, min: u32, max: u32) -> i32 = "GetMessageW"
+    fn translate_message(msg: WinMsg) -> i32 = "TranslateMessage"
+    fn dispatch_message(msg: WinMsg) -> i64 = "DispatchMessageW"
+    fn invalidate(hwnd: u64, rect: u64, erase: i32) -> i32 = "InvalidateRect"
+    fn validate(hwnd: u64, rect: u64) -> i32 = "ValidateRect"
+    fn set_capture(hwnd: u64) -> u64 = "SetCapture"
+    fn release_capture() -> i32 = "ReleaseCapture"
+    fn load_cursor(instance: u64, id: u64) -> u64 = "LoadCursorW"
+    fn set_cursor(cursor: u64) -> u64 = "SetCursor"
+    fn set_class_long(hwnd: u64, index: i32, value: u64) -> u64 = "SetClassLongPtrW"
+    fn frame_rect(dc: u64, rect: WinRect, brush: u64) -> i32 = "FrameRect"
+    fn open_clipboard(hwnd: u64) -> i32 = "OpenClipboard"
+    fn empty_clipboard() -> i32 = "EmptyClipboard"
+    fn set_clipboard_data(format: u32, mem: u64) -> u64 = "SetClipboardData"
+    fn close_clipboard() -> i32 = "CloseClipboard"
+    fn register_format(@ptr name: [u16]) -> u32 = "RegisterClipboardFormatW"
+    fn create_dc(dc: u64) -> u64 = "CreateCompatibleDC"
+    fn create_bitmap(dc: u64, w: i32, h: i32) -> u64 = "CreateCompatibleBitmap"
+    fn select_object(dc: u64, object: u64) -> u64 = "SelectObject"
+    fn bit_blt(dst: u64, x: i32, y: i32, w: i32, h: i32, src: u64, sx: i32, sy: i32, op: u32) -> i32 = "BitBlt"
+    fn alpha_blend(dst: u64, x: i32, y: i32, w: i32, h: i32, src: u64, sx: i32, sy: i32, sw: i32, sh: i32, blend: u32) -> i32 = "GdiAlphaBlend"
+    fn stock_object(index: i32) -> u64 = "GetStockObject"
+    fn get_di_bits(dc: u64, bitmap: u64, start: u32, lines: u32, @ptr mut bits: [u8], mut info: BitmapInfo, usage: u32) -> i32 = "GetDIBits"
+    fn global_alloc(flags: u32, bytes: u64) -> u64 = "GlobalAlloc"
+    fn global_lock(mem: u64) -> u64 = "GlobalLock"
+    fn global_unlock(mem: u64) -> i32 = "GlobalUnlock"
+    fn copy_to(dst: u64, @ptr src: [u8], bytes: u64) = "RtlMoveMemory"
+    fn folder_path(owner: u64, folder: i32, token: u64, flags: u32, @ptr mut path: [u16]) -> i32 = "SHGetFolderPathW"
+    fn cursor_pos(mut at: WinPoint) -> i32 = "GetCursorPos"
+    fn top_window(parent: u64) -> u64 = "GetTopWindow"
+    fn next_window(hwnd: u64, relation: u32) -> u64 = "GetWindow"
+    fn is_visible(hwnd: u64) -> i32 = "IsWindowVisible"
+    fn is_minimized(hwnd: u64) -> i32 = "IsIconic"
+    fn window_long(hwnd: u64, index: i32) -> u64 = "GetWindowLongPtrW"
+    fn layered_alpha(hwnd: u64, mut key: u32, mut alpha: u8, mut flags: u32) -> i32 = "GetLayeredWindowAttributes"
+    fn window_rect(hwnd: u64, mut rect: WinRect) -> i32 = "GetWindowRect"
+    fn window_dpi(hwnd: u64) -> u32 = "GetDpiForWindow"
+    fn monitor_of(hwnd: u64, fallback: u32) -> u64 = "MonitorFromWindow"
+    fn monitor_dpi(monitor: u64, kind: i32, mut x: u32, mut y: u32) -> i32 = "GetDpiForMonitor"
+    fn stretch_mode(dc: u64, mode: i32) -> i32 = "SetStretchBltMode"
+    fn stretch_blt(dst: u64, x: i32, y: i32, w: i32, h: i32, src: u64, sx: i32, sy: i32, sw: i32, sh: i32, op: u32) -> i32 = "StretchBlt"
+    fn is_hung(hwnd: u64) -> i32 = "IsHungAppWindow"
+    fn print_window(hwnd: u64, dc: u64, flags: u32) -> i32 = "PrintWindow"
+    fn class_name(hwnd: u64, @ptr mut name: [u16], max: i32) -> i32 = "GetClassNameW"
+    fn window_frame(hwnd: u64, attribute: u32, mut frame: WinRect, bytes: u32) -> i32 = "DwmGetWindowAttribute"
+    fn window_flag(hwnd: u64, attribute: u32, mut flag: u32, bytes: u32) -> i32 = "DwmGetWindowAttribute"
+    fn last_error() -> u32 = "GetLastError"
+}

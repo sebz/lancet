@@ -1,0 +1,54 @@
+namespace lancet
+
+fn drag(ax: i32, ay: i32, bx: i32, by: i32) -> Drag {
+    Drag { from: Point { x: ax, y: ay }, to: Point { x: bx, y: by } }
+}
+
+test "a drag selects both corner pixels" {
+    assert selected(drag(10, 20, 109, 69), 800, 600) == .Some(Area { x: 10, y: 20, w: 100, h: 50 })
+}
+
+test "a drag up and to the left selects the same area" {
+    assert selected(drag(109, 69, 10, 20), 800, 600) == .Some(Area { x: 10, y: 20, w: 100, h: 50 })
+}
+
+test "a drag past the edges stops at the screen" {
+    assert selected(drag(700, 500, 5000, -40), 800, 600) == .Some(Area { x: 700, y: 0, w: 100, h: 501 })
+}
+
+test "a click that wobbles is not a drag" {
+    assert selected(drag(10, 20, 10, 20), 800, 600) == .None
+    assert selected(drag(10, 20, 13, 17), 800, 600) == .None
+}
+
+test "a thin drag is still a drag" {
+    assert selected(drag(10, 20, 14, 20), 800, 600) == .Some(Area { x: 10, y: 20, w: 5, h: 1 })
+}
+
+test "a click takes the topmost window, or the screen over the desktop" {
+    let top = Area { x: 100, y: 100, w: 50, h: 50 }
+    let under = Area { x: 0, y: 0, w: 300, h: 300 }
+    let windows: Vec<Window> = [Window { hwnd: 1, area: top }, Window { hwnd: 2, area: under }]
+    assert clicked(windows, Point { x: 149, y: 149 }, 800, 600) == top
+    assert clicked(windows, Point { x: 150, y: 149 }, 800, 600) == under
+    assert clicked(windows, Point { x: 300, y: 10 }, 800, 600) == Area { x: 0, y: 0, w: 800, h: 600 }
+}
+
+test "a window is covered only by an overlapping window above it" {
+    let top = Window { hwnd: 1, area: Area { x: 100, y: 100, w: 50, h: 50 } }
+    let under = Window { hwnd: 2, area: Area { x: 0, y: 0, w: 101, h: 101 } }
+    let beside = Window { hwnd: 3, area: Area { x: 150, y: 100, w: 50, h: 50 } }
+    let windows: Vec<Window> = [top, under, beside]
+    assert !is_covered(windows, top)
+    assert is_covered(windows, under)
+    assert !is_covered(windows, beside)
+}
+
+test "a window is cut at the screen edge" {
+    assert on_screen(Area { x: -8, y: -8, w: 100, h: 700 }, 800, 600) == .Some(Area { x: 0, y: 0, w: 92, h: 600 })
+    assert on_screen(Area { x: 800, y: 0, w: 100, h: 100 }, 800, 600) == .None
+}
+
+test "mouse coordinates are signed" {
+    assert mouse_point(0xfff6_0102) == Point { x: 258, y: -10 }
+}

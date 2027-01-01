@@ -1,0 +1,95 @@
+namespace lancet
+
+@derive(Copy, std.Eq)
+pub struct Point {
+    pub x: i32
+    pub y: i32
+}
+
+@derive(Copy, std.Eq)
+pub struct Area {
+    pub x: i32
+    pub y: i32
+    pub w: i32
+    pub h: i32
+}
+
+/// A window on the screen; `area` is its visible frame in bitmap coordinates.
+@derive(Copy, std.Eq)
+pub struct Window {
+    pub hwnd: u64
+    pub area: Area
+}
+
+/// A drag in progress, in overlay client coordinates (which are also bitmap coordinates).
+@derive(Copy)
+pub struct Drag {
+    pub from: Point
+    pub to: Point
+}
+
+/// How far the mouse must travel, in pixels, before a click becomes a drag.
+const DRAG_START: i32 = 4
+
+/// The pixels a drag covers, both corners included. `.None` while it is still only a click.
+pub fn selected(drag: Drag, width: i32, height: i32) -> Option<Area> {
+    let a = clamp_to(drag.from, width, height)
+    let b = clamp_to(drag.to, width, height)
+    let x = std.num.min(a.x, b.x)
+    let y = std.num.min(a.y, b.y)
+    let w = std.num.max(a.x, b.x) - x + 1
+    let h = std.num.max(a.y, b.y) - y + 1
+    if w <= DRAG_START && h <= DRAG_START { return .None }
+    .Some(Area { x: x, y: y, w: w, h: h })
+}
+
+fn clamp_to(p: Point, width: i32, height: i32) -> Point {
+    Point { x: std.num.clamp(p.x, 0, width - 1), y: std.num.clamp(p.y, 0, height - 1) }
+}
+
+/// What a click at `p` takes: the topmost window there, or the whole screen over the desktop.
+/// `windows` is ordered topmost first.
+pub fn clicked(windows: [Window], p: Point, width: i32, height: i32) -> Area {
+    if window_at(windows, p) is .Some(w) { w.area } else { Area { x: 0, y: 0, w: width, h: height } }
+}
+
+/// The topmost window at `p`, or `.None` over the desktop.
+pub fn window_at(windows: [Window], p: Point) -> Option<Window> {
+    for w in windows {
+        if overlap(w.area, Area { x: p.x, y: p.y, w: 1, h: 1 }) { return .Some(w) }
+    }
+    .None
+}
+
+/// Whether a window above `target` hides part of it.
+pub fn is_covered(windows: [Window], target: Window) -> bool {
+    for w in windows {
+        if w.hwnd == target.hwnd { return false }
+        if overlap(w.area, target.area) { return true }
+    }
+    false
+}
+
+fn overlap(a: Area, b: Area) -> bool {
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+}
+
+/// The part of `a` that is on the screen, or `.None` if it is all outside.
+pub fn on_screen(a: Area, width: i32, height: i32) -> Option<Area> {
+    let x = std.num.max(a.x, 0)
+    let y = std.num.max(a.y, 0)
+    let w = std.num.min(a.x + a.w, width) - x
+    let h = std.num.min(a.y + a.h, height) - y
+    if w <= 0 || h <= 0 { return .None }
+    .Some(Area { x: x, y: y, w: w, h: h })
+}
+
+/// Decodes a mouse message's `lParam`: two signed 16-bit coordinates.
+pub fn mouse_point(lparam: u64) -> Point {
+    Point { x: signed16(lparam & 0xffff), y: signed16((lparam >> 16) & 0xffff) }
+}
+
+fn signed16(v: u64) -> i32 {
+    let n = v.to_i32()
+    if n >= 32768 { n - 65536 } else { n }
+}
