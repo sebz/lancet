@@ -1,6 +1,6 @@
 Package {
     name: "lancet"
-    version: "0.1.0"
+    version: "0.1.1"
     entry: "lancet.main"
     deps: [Dep { name: "image", source: .Blood }]
     ffi: Ffi {
