@@ -41,3 +41,7 @@ powershell -STA -ExecutionPolicy Bypass -File e2e.ps1
 - More than one monitor is not tested.
 - A failed save shows no message when the app is started with a double-click.
 - Windows Defender's Controlled folder access can block saving to protected folders.
+
+## Licence
+
+[MIT](LICENSE)
