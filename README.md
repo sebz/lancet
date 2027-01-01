@@ -34,6 +34,15 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 powershell -STA -ExecutionPolicy Bypass -File e2e.ps1
 ```
 
+GitHub Actions runs both on every pull request and on `main`.
+
+## Release
+
+1. Set the new `version` in `package.blood` and merge it.
+2. Tag that commit on `main`: `git tag v0.2.0 && git push origin v0.2.0`.
+
+GitHub Actions tests it again, then publishes the release. It fails if the tag and `package.blood` disagree.
+
 ## Known limits
 
 - The hover preview shows what is on the screen, so a covered window only appears whole in the final picture.
