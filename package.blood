@@ -1,7 +1,8 @@
 Package {
     name: "lancet"
-    version: "0.1.1"
+    version: "0.1.2"
     entry: "lancet.main"
+    windows: Windows { icon: "assets/lancet.ico" }
     deps: [Dep { name: "image", source: .Blood }]
     ffi: Ffi {
         symbols: [
