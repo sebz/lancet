@@ -1,0 +1,123 @@
+namespace lancet
+
+const TRAY_TITLE: str = "Lancet tray"
+const RUN_KEY: str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+const CURRENT_USER: u64 = 0x80000001
+
+const MENU_START: i32 = 1
+const MENU_QUIT: i32 = 2
+
+/// Whether a Lancet already stays in the tray.
+fn is_running() -> bool needs { Win32 } {
+    Win32.find_window(std.sys.utf8_to_utf16_nul("STATIC"), std.sys.utf8_to_utf16_nul(TRAY_TITLE)) != 0
+}
+
+fn warn_shortcut_taken() needs { Win32 } {
+    let text = std.sys.utf8_to_utf16_nul("Ctrl+Alt+PrtSc is already used by another program, so Lancet cannot stay in the background.")
+    let warning_in_front: u32 = 0x00010030
+    let _ = Win32.message_box(0, text, std.sys.utf8_to_utf16_nul("Lancet"), warning_in_front)
+}
+
+/// The path of this exe, NUL-terminated.
+fn exe_path() -> Vec<u16> needs { Win32 } fails { WinError } {
+    let path: Vec<u16> = Vec.filled(32768, 0)
+    let len = check(Win32.module_path(0, mut path, 32768).to_u64(), "GetModuleFileNameW")?
+    path.truncate(len + 1)
+    path
+}
+
+/// Adds the icon to the tray, or removes it. Adding fails while there is no taskbar yet, just after
+/// sign-in for example: Windows then sends a message once there is one, and `stay` adds it again.
+fn set_icon(hwnd: u64, icon: u64, shown: bool) needs { Win32 } {
+    // NOTIFYICONDATAW, in its first and shortest version.
+    let data = std.bytes.Bytes.with_capacity(168)
+    data.push_u64_le(168)
+    data.push_u64_le(hwnd)
+    data.push_u32_le(1)
+    let message_icon_tip: u32 = 7
+    data.push_u32_le(message_icon_tip)
+    data.push_u64_le(0x8000)
+    data.push_u64_le(icon)
+    let tip = std.sys.utf8_to_utf16_nul("Lancet (Ctrl+Alt+PrtSc)")
+    for i in 0..64 { data.push_u16_le(if i < tip.len() { tip[i] } else { 0 }) }
+    let _ = Win32.notify_icon(if shown { 0 } else { 2 }, std.bytes.Bytes.into_vec(move data))
+}
+
+/// The command Windows runs at sign-in, as the registry holds it.
+fn start_command() -> Vec<u16> needs { Win32 } fails { WinError, std.sys.Utf16Invalid } {
+    let path = exe_path()?
+    let exe = std.sys.utf16_slice_to_utf8(path[0..path.len() - 1])?
+    std.sys.utf8_to_utf16_nul("\"$exe\" $BACKGROUND")
+}
+
+/// Whether Windows starts this very exe at sign-in.
+fn starts_with_windows(command: [u16]) -> bool needs { Win32 } {
+    let found: Vec<u16> = Vec.filled(command.len(), 0)
+    let bytes: u32 = (command.len() * 2).to_u32()
+    let text_only: u32 = 2
+    let status = Win32.reg_get(CURRENT_USER, std.sys.utf8_to_utf16_nul(RUN_KEY), std.sys.utf8_to_utf16_nul("Lancet"), text_only, 0, mut found, mut bytes)
+    status == 0 && found.view_of() == command
+}
+
+fn toggle_start() needs { Win32 } fails { WinError, std.sys.Utf16Invalid } {
+    let command = start_command()?
+    let key = std.sys.utf8_to_utf16_nul(RUN_KEY)
+    let name = std.sys.utf8_to_utf16_nul("Lancet")
+    let status = if starts_with_windows(command) {
+        Win32.reg_delete(CURRENT_USER, key, name)
+    } else {
+        Win32.reg_set(CURRENT_USER, key, name, 1, command, (command.len() * 2).to_u32())
+    }
+    if status != 0 { fail WinError { call: "the Run registry key", code: status.to_u32() } }
+}
+
+/// Shows the tray menu at the cursor and does what the user chooses. Returns whether that is to quit.
+fn open_menu(hwnd: u64) -> bool needs { Win32 } fails { WinError, std.sys.Utf16Invalid } {
+    let menu = check(Win32.create_menu(), "CreatePopupMenu")?
+    defer { let _ = Win32.destroy_menu(menu) }
+    let checked: u32 = if starts_with_windows(start_command()?) { 8 } else { 0 }
+    check_ok(Win32.append_menu(menu, checked, MENU_START.to_u64(), std.sys.utf8_to_utf16_nul("Start with Windows")), "AppendMenuW")?
+    check_ok(Win32.append_menu(menu, 0, MENU_QUIT.to_u64(), std.sys.utf8_to_utf16_nul("Quit Lancet")), "AppendMenuW")?
+    let at = WinPoint {}
+    let _ = Win32.cursor_pos(mut at)
+    // Without the foreground, the menu would stay open after a click elsewhere.
+    let _ = Win32.set_foreground(hwnd)
+    let return_choice: u32 = 0x0100
+    let choice = Win32.track_menu(menu, return_choice, at.x, at.y, 0, hwnd, 0)
+    if choice == MENU_START { toggle_start()? }
+    choice == MENU_QUIT
+}
+
+/// Keeps Lancet in the tray, taking a picture each time the shortcut is pressed, until Quit.
+fn stay(background: bool) -> u8 needs { Win32, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Fs } fails { WinError } {
+    let hwnd = check(Win32.create_window(0, std.sys.utf8_to_utf16_nul("STATIC"), std.sys.utf8_to_utf16_nul(TRAY_TITLE), 0, 0, 0, 0, 0, 0, 0, Win32.module_handle(0), 0), "CreateWindowExW")?
+    Win32.tray_proc(hwnd)
+    let icon: u64 = 0
+    let _ = Win32.extract_icon(exe_path()?, 0, 0, mut icon, 1)
+    set_icon(hwnd, icon, true)
+    defer set_icon(hwnd, icon, false)
+    if !background { let _ = snip() }
+    let msg = WinMsg {}
+    while Win32.get_message(mut msg, 0, 0, 0) > 0 {
+        match msg.message {
+            0x0312 => { let _ = snip() }
+            // A left or right click on the icon.
+            0x8001 if msg.lparam == 0x0202 || msg.lparam == 0x0205 => {
+                let quit = open_menu(hwnd) catch {
+                    WinError { call, code } => {
+                        std.sys.Stdio.eprintln("lancet: $call failed, Win32 error $code")
+                        false
+                    }
+                    std.sys.Utf16Invalid => {
+                        std.sys.Stdio.eprintln("lancet: the path of lancet.exe is not valid Unicode")
+                        false
+                    }
+                }
+                if quit { return 0 }
+            }
+            0x8002 => { set_icon(hwnd, icon, true) }
+            _ => { let _ = Win32.dispatch_message(msg) }
+        }
+    }
+    0
+}

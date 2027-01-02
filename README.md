@@ -19,7 +19,10 @@ Run `lancet.exe` once. It takes a first picture, then stays in the background: p
 
 The picture is copied to the clipboard and saved to `Snips` on your Desktop. To save it elsewhere, pass a path: `lancet.exe C:\shots\one.png`. Lancet then takes that one picture and exits.
 
-Lancet stays until you sign out. To stop it sooner, end `lancet.exe` in Task Manager or run `taskkill /f /im lancet.exe`.
+While Lancet stays, its icon is in the tray, near the clock. Click it for:
+
+- **Start with Windows**: Lancet starts when you sign in, without taking a picture. If you move `lancet.exe`, turn this on again.
+- **Quit Lancet**
 
 Exit codes with a path: 0 saved and copied, 1 cancelled, 2 failed.
 
@@ -52,7 +55,7 @@ Change the `version` in `package.blood` and merge it to `main`. GitHub Actions t
 - The hover preview shows what is on the screen, so a covered window only appears whole in the final picture.
 - If a covered window is frozen or Windows cannot draw it, you get its visible pixels.
 - More than one monitor is not tested.
-- If another program already uses <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>PrtSc</kbd>, Lancet takes one picture and exits.
+- If another program already uses <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>PrtSc</kbd>, Lancet says so, takes one picture and exits.
 - A failed save shows no message when the app is started with a double-click.
 - Windows Defender's Controlled folder access can block saving to protected folders.
 

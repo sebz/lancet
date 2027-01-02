@@ -1,6 +1,6 @@
 Package {
     name: "lancet"
-    version: "0.2.0"
+    version: "0.3.0"
     entry: "lancet.main"
     windows: Windows { icon: "assets/lancet.ico" }
     deps: [Dep { name: "image", source: .Blood }]
@@ -18,9 +18,13 @@ Package {
             "GetWindowRect", "IsHungAppWindow", "PrintWindow",
             "GetDpiForWindow", "MonitorFromWindow", "GetDpiForMonitor", "SetStretchBltMode", "StretchBlt", "SHGetFolderPathW",
             "ReleaseDC", "DeleteDC", "DeleteObject", "DestroyWindow", "RegisterHotKey",
+            "FindWindowW", "MessageBoxW", "GetModuleFileNameW", "ExtractIconExW", "Shell_NotifyIconW",
+            "CreatePopupMenu", "AppendMenuW", "TrackPopupMenu", "DestroyMenu",
+            "RegGetValueW", "RegSetKeyValueW", "RegDeleteKeyValueW", "lancet_tray_proc",
         ]
         windows: Link {
-            libs: ["user32", "gdi32", "kernel32", "shell32", "dwmapi", "shcore"]
+            c_sources: ["tray.c"]
+            libs: ["user32", "gdi32", "kernel32", "shell32", "dwmapi", "shcore", "advapi32"]
             ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
         }
     }
