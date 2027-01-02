@@ -7,7 +7,7 @@
 
 A small screenshot tool for Windows, written in [Blood](https://blood-lang.org/). A lancet is the blade used to take a blood sample.
 
-Run `lancet.exe`. The screen freezes and dims, then:
+Run `lancet.exe` once. It takes a first picture, then stays in the background: press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>PrtSc</kbd> to take another. The screen freezes and dims, then:
 
 | Action | Takes |
 | --- | --- |
@@ -17,9 +17,11 @@ Run `lancet.exe`. The screen freezes and dims, then:
 | <kbd>F</kbd> | The full screen, from anywhere |
 | <kbd>Esc</kbd> or right-click | Nothing, it cancels |
 
-The picture is copied to the clipboard and saved to `Snips` on your Desktop. To save it elsewhere, pass a path: `lancet.exe C:\shots\one.png`.
+The picture is copied to the clipboard and saved to `Snips` on your Desktop. To save it elsewhere, pass a path: `lancet.exe C:\shots\one.png`. Lancet then takes that one picture and exits.
 
-Exit codes: 0 saved and copied, 1 cancelled, 2 failed.
+Lancet stays until you sign out. To stop it sooner, end `lancet.exe` in Task Manager or run `taskkill /f /im lancet.exe`.
+
+Exit codes with a path: 0 saved and copied, 1 cancelled, 2 failed.
 
 ## Build
 
@@ -33,7 +35,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 
 `build.ps1` checks, tests, lints and builds `lancet.exe`.
 
-`e2e.ps1` tests the built app on a random pattern. It takes over the screen, mouse, keyboard and clipboard for about 40 seconds:
+`e2e.ps1` tests the built app on a random pattern. It takes over the screen, mouse, keyboard and clipboard for about a minute:
 
 ```powershell
 powershell -STA -ExecutionPolicy Bypass -File e2e.ps1
@@ -50,6 +52,7 @@ Change the `version` in `package.blood` and merge it to `main`. GitHub Actions t
 - The hover preview shows what is on the screen, so a covered window only appears whole in the final picture.
 - If a covered window is frozen or Windows cannot draw it, you get its visible pixels.
 - More than one monitor is not tested.
+- If another program already uses <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>PrtSc</kbd>, Lancet takes one picture and exits.
 - A failed save shows no message when the app is started with a double-click.
 - Windows Defender's Controlled folder access can block saving to protected folders.
 

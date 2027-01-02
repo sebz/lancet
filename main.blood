@@ -3,6 +3,10 @@ namespace lancet
 const SRCCOPY: u32 = 0x00CC0020
 const CAPTUREBLT: u32 = 0x40000000
 
+/// Ctrl+Alt+PrtSc, without repeats while it is held. Most other PrtSc shortcuts are often taken.
+const SHORTCUT_MODIFIERS: u32 = 0x4003
+const SHORTCUT_KEY: u32 = 0x2C
+
 /// A Win32 call that failed, with its `GetLastError` code.
 pub struct WinError {
     pub call: str
@@ -34,6 +38,12 @@ fn new_canvas(like: u64, w: i32, h: i32) -> Canvas needs { Win32 } fails { WinEr
     Canvas { dc: dc, bitmap: bitmap, w: w, h: h }
 }
 
+/// Windows refuses to delete a bitmap that is still in a DC, so the DC goes first.
+fn free(c: Canvas) needs { Win32 } {
+    let _ = Win32.delete_dc(c.dc)
+    let _ = Win32.delete_object(c.bitmap)
+}
+
 fn blit(dst: u64, at: Area, src: u64, sx: i32, sy: i32) needs { Win32 } fails { WinError } {
     check_ok(Win32.bit_blt(dst, at.x, at.y, at.w, at.h, src, sx, sy, SRCCOPY | CAPTUREBLT), "BitBlt")?
 }
@@ -45,6 +55,7 @@ fn virtual_screen() -> Area needs { Win32 } {
 
 fn capture(screen: Area) -> Canvas needs { Win32 } fails { WinError } {
     let desktop = check(Win32.get_dc(0), "GetDC")?
+    defer { let _ = Win32.release_dc(0, desktop) }
     let shot = new_canvas(desktop, screen.w, screen.h)?
     blit(shot.dc, Area { x: 0, y: 0, w: screen.w, h: screen.h }, desktop, screen.x, screen.y)?
     shot
@@ -54,6 +65,7 @@ fn capture(screen: Area) -> Canvas needs { Win32 } fails { WinError } {
 fn dimmed(shot: Canvas) -> Canvas needs { Win32 } fails { WinError } {
     let out = new_canvas(shot.dc, shot.w, shot.h)?
     let black = new_canvas(shot.dc, 1, 1)?
+    defer free(black)
     blit(out.dc, Area { x: 0, y: 0, w: shot.w, h: shot.h }, shot.dc, 0, 0)?
     let half: u32 = 0x00800000
     check_ok(Win32.alpha_blend(out.dc, 0, 0, shot.w, shot.h, black.dc, 0, 0, 1, 1, half), "GdiAlphaBlend")?
@@ -103,6 +115,7 @@ fn uncover(shot: Canvas, screen: Area, w: Window) needs { Win32 } fails { WinErr
     let r = WinRect { left: 0, top: 0, right: 0, bottom: 0 }
     if Win32.is_hung(w.hwnd) != 0 || Win32.window_rect(w.hwnd, mut r) == 0 { return }
     let alone = new_canvas(shot.dc, r.right - r.left, r.bottom - r.top)?
+    defer free(alone)
     let render_full_content: u32 = 2
     if Win32.print_window(w.hwnd, alone.dc, render_full_content) == 0 { return }
     // The drawing starts at the window's outer edge, which includes its invisible resize borders.
@@ -150,8 +163,11 @@ fn paint(hwnd: u64, window_dc: u64, shot: Canvas, dim: Canvas, back: Canvas, a: 
 /// cursor, F takes the full screen, and Esc or a right-click cancels.
 fn select_area(hwnd: u64, shot: Canvas, screen: Area, windows: [Window], start: Point) -> Option<Area> needs { Win32 } fails { WinError } {
     let window_dc = check(Win32.get_dc(hwnd), "GetDC")?
+    defer { let _ = Win32.release_dc(hwnd, window_dc) }
     let dim = dimmed(shot)?
+    defer free(dim)
     let back = new_canvas(shot.dc, shot.w, shot.h)?
+    defer free(back)
     let drag: Option<Drag> = .None
     let cursor = start
     let msg = WinMsg {}
@@ -194,12 +210,14 @@ fn select_area(hwnd: u64, shot: Canvas, screen: Area, windows: [Window], start: 
 
 /// The selected pixels as a packed 32-bit DIB: what `CF_DIB` holds and `image` decodes.
 fn to_dib(shot: Canvas, area: Area) -> Vec<u8> needs { Win32 } fails { WinError } {
+    // GetDIBits needs the bitmap out of its own DC: `other` takes its place there.
+    let other = check(Win32.create_bitmap(shot.dc, 1, 1), "CreateCompatibleBitmap")?
+    defer { let _ = Win32.delete_object(other) }
     let crop = new_canvas(shot.dc, area.w, area.h)?
+    defer free(crop)
     blit(crop.dc, Area { x: 0, y: 0, w: area.w, h: area.h }, shot.dc, area.x, area.y)?
     let info = BitmapInfo { width: area.w, height: area.h }
     let pixels: Vec<u8> = Vec.filled(area.w.to_u64() * area.h.to_u64() * 4, 0)
-    // GetDIBits needs the bitmap out of its own DC, so read it through the screenshot's.
-    let other = check(Win32.create_bitmap(shot.dc, 1, 1), "CreateCompatibleBitmap")?
     let _ = check(Win32.select_object(crop.dc, other), "SelectObject")?
     check_ok(Win32.get_di_bits(shot.dc, crop.bitmap, 0, area.h.to_u32(), mut pixels, mut info, 0), "GetDIBits")?
     let dib = std.bytes.Bytes.with_capacity(40 + pixels.len())
@@ -275,10 +293,12 @@ fn save_picture(png: Vec<u8>) -> bool needs { Win32, std.sys.Stdio, std.sys.Env,
 fn run() -> u8 needs { Win32, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Fs } fails { WinError, image.Error } {
     let screen = virtual_screen()
     let shot = capture(screen)?
+    defer free(shot)
     let windows = visible_windows(screen)
     let at = WinPoint {}
     let _ = Win32.cursor_pos(mut at)
     let hwnd = open_overlay(screen)?
+    defer { let _ = Win32.destroy_window(hwnd) }
     let .Some(area) = select_area(hwnd, shot, screen, windows, Point { x: at.x - screen.x, y: at.y - screen.y })? else { return 1 }
     let _ = Win32.show_window(hwnd, 0)
     let dib = to_dib(shot, area)?
@@ -288,18 +308,31 @@ fn run() -> u8 needs { Win32, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys
     if saved { 0 } else { 2 }
 }
 
-/// Exit code: 0 saved, 1 cancelled, 2 failed.
+/// Takes one picture. 0 saved, 1 cancelled, 2 failed.
+fn snip() -> u8 needs { Win32, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Fs } {
+    try { run()? } catch {
+        WinError { call, code } => {
+            std.sys.Stdio.eprintln("lancet: $call failed, Win32 error $code")
+            2
+        }
+        _ => {
+            std.sys.Stdio.eprintln("lancet: could not encode the picture")
+            2
+        }
+    }
+}
+
+/// Takes a picture, then stays to take one each time the shortcut is pressed. With a path, or when
+/// the shortcut is taken (by a Lancet already running, for example), it exits with `snip`'s code.
 pub fn main() -> u8 {
     provide { Win32, std.sys.Host } {
-        try { run()? } catch {
-            WinError { call, code } => {
-                std.sys.Stdio.eprintln("lancet: $call failed, Win32 error $code")
-                2
-            }
-            _ => {
-                std.sys.Stdio.eprintln("lancet: could not encode the picture")
-                2
-            }
+        let stays = std.os.args().len() == 0 && Win32.register_hotkey(0, 1, SHORTCUT_MODIFIERS, SHORTCUT_KEY) != 0
+        let code = snip()
+        if !stays { return code }
+        let msg = WinMsg {}
+        while Win32.get_message(mut msg, 0, 0, 0) > 0 {
+            if msg.message == 0x0312 { let _ = snip() }
         }
+        0
     }
 }

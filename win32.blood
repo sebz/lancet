@@ -95,5 +95,10 @@ pub extern service Win32 {
     fn class_name(hwnd: u64, @ptr mut name: [u16], max: i32) -> i32 = "GetClassNameW"
     fn window_frame(hwnd: u64, attribute: u32, mut frame: WinRect, bytes: u32) -> i32 = "DwmGetWindowAttribute"
     fn window_flag(hwnd: u64, attribute: u32, mut flag: u32, bytes: u32) -> i32 = "DwmGetWindowAttribute"
+    fn release_dc(hwnd: u64, dc: u64) -> i32 = "ReleaseDC"
+    fn delete_dc(dc: u64) -> i32 = "DeleteDC"
+    fn delete_object(object: u64) -> i32 = "DeleteObject"
+    fn destroy_window(hwnd: u64) -> i32 = "DestroyWindow"
+    fn register_hotkey(hwnd: u64, id: i32, modifiers: u32, key: u32) -> i32 = "RegisterHotKey"
     fn last_error() -> u32 = "GetLastError"
 }

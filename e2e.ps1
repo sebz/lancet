@@ -27,6 +27,7 @@ public static class N {
   [StructLayout(LayoutKind.Sequential)] public struct R { public int L,T,Rt,B; }
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out R r, int n);
   public static Rectangle Frame(IntPtr h) { R r; DwmGetWindowAttribute(h,9,out r,16); return Rectangle.FromLTRB(r.L,r.T,r.Rt,r.B); }
+  [DllImport("user32.dll")] public static extern uint GetGuiResources(IntPtr process, uint kind);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
 }
 "@
@@ -39,6 +40,14 @@ $vs = [Windows.Forms.SystemInformation]::VirtualScreen
 "virtual screen $vs"
 function XY($x, $y) { [IntPtr]((($y - $vs.Y) -shl 16) -bor (($x - $vs.X) -band 0xffff)) }
 function Shot($r) { $b = New-Object Drawing.Bitmap $r.Width, $r.Height; $g=[Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($r.Location, [Drawing.Point]::Empty, $r.Size); $g.Dispose(); $b }
+# The overlay of process $p, or zero if it is not (or, with $gone, no longer) there in time.
+function Overlay($p, [switch]$gone) {
+  $t=[Diagnostics.Stopwatch]::StartNew()
+  do { Pump 30; $h=[N]::FindWindowW("Static","Lancet"); $owner=0; [void][N]::GetWindowThreadProcessId($h,[ref]$owner); if ($owner -ne $p.Id -or -not [N]::IsWindowVisible($h)) { $h=[IntPtr]::Zero }
+  } while (($h -eq [IntPtr]::Zero) -ne [bool]$gone -and $t.ElapsedMilliseconds -lt 5000 -and -not $p.HasExited)
+  $h
+}
+function Press([byte[]]$keys) { foreach ($k in $keys) { [N]::keybd_event($k,0,0,[IntPtr]::Zero) }; [array]::Reverse($keys); foreach ($k in $keys) { [N]::keybd_event($k,0,2,[IntPtr]::Zero) } }
 function Snip($png, [scriptblock]$act) {
   $p = if ($png) { Start-Process $exe -ArgumentList $png -PassThru } else { Start-Process $exe -PassThru }; [void]$p.Handle
   try {
@@ -137,10 +146,30 @@ try {
     } finally { if ($front) { $front.Close() }; if ($back) { $back.Close() }; if ($kid -and -not $kid.HasExited) { $kid.Kill() } }
   }
   $shots = Join-Path ([Environment]::GetFolderPath("Desktop")) "Snips"; $before = @(Get-ChildItem $shots -Filter snip-*.png -ErrorAction SilentlyContinue | % FullName)
-  $code = Snip $null { param($h) [void][N]::PostMessageW($h,0x201,[IntPtr]1,(XY 260 300)); [void][N]::PostMessageW($h,0x202,[IntPtr]0,(XY 359 349)) }
-  $new = @(Get-ChildItem $shots -Filter snip-*.png -ErrorAction SilentlyContinue | ? { $before -notcontains $_.FullName })
-  Check "no argument saves to Desktop\Snips" ($code -eq 0 -and $new.Count -eq 1) "exit $code, $($new.Name), local time $(Get-Date -Format HHmmss)"
-  $new | Remove-Item
+  # Without a path, Lancet stays and the shortcut opens it again. Each picture is a covered window, so every kind of bitmap is made, and freed.
+  $front = New-Object Windows.Forms.Form -Property @{ FormBorderStyle="None"; StartPosition="Manual"; TopMost=$true; ShowInTaskbar=$false; BackColor="Red" }
+  $front.Bounds = New-Object Drawing.Rectangle 500,400,100,100; $front.Show(); Pump 300
+  $p = Start-Process $exe -PassThru; [void]$p.Handle
+  try {
+    $used=@(); $focus=@(); $new=@()
+    foreach ($i in 0..4) {
+      if ($i) { Press 0x11,0x12,0x2C }
+      $h = Overlay $p; if ($h -eq [IntPtr]::Zero) { break }
+      Pump 250; $focus += [N]::GetForegroundWindow() -eq $h; $seq=[N]::GetClipboardSequenceNumber()
+      [void][N]::PostMessageW($h,0x201,[IntPtr]1,(XY 300 300)); [void][N]::PostMessageW($h,0x202,[IntPtr]0,(XY 300 300)); [void](Overlay $p -gone); Pump 1000
+      $new = @(Get-ChildItem $shots -Filter snip-*.png -ErrorAction SilentlyContinue | ? { $before -notcontains $_.FullName })
+      if ($new.Count -ne $i+1 -or [N]::GetClipboardSequenceNumber() -eq $seq) { break }
+      $used += "$([N]::GetGuiResources($p.Handle,0))/$([N]::GetGuiResources($p.Handle,1))"
+    }
+    Check "no argument saves to Desktop\Snips and stays" ($used.Count -ge 1 -and -not $p.HasExited) "$($new.Name), local time $(Get-Date -Format HHmmss)"
+    Check "the shortcut takes more pictures" ($used.Count -eq 5) "$($used.Count) of 5"
+    Check "the shortcut gives the overlay the focus" ($focus.Count -eq 5 -and $focus[1..4] -notcontains $false) "$focus"
+    Check "pictures leave no handles behind" ($used.Count -eq 5 -and $used[1] -eq $used[4]) "GDI/USER after each: $used"
+    Press 0x11,0x12,0x2C; $h = Overlay $p; [void][N]::PostMessageW($h,0x100,[IntPtr]0x1B,[IntPtr]0); $left = (Overlay $p -gone) -eq [IntPtr]::Zero
+    Check "Esc closes the overlay and Lancet stays" ($h -ne [IntPtr]::Zero -and $left -and -not $p.HasExited) ""
+    $code = Snip $null { param($h) [void][N]::PostMessageW($h,0x100,[IntPtr]0x1B,[IntPtr]0) }
+    Check "a second Lancet does not stay" ($code -eq 1) "exit $code"
+  } finally { if (-not $p.HasExited) { $p.Kill() }; $front.Close(); $new | Remove-Item }
   $busy="$outDir\busy.png"; Remove-Item $busy -ErrorAction SilentlyContinue
   if ([N]::OpenClipboard($form.Handle)) { try { $code = Snip $busy { param($h) [void][N]::PostMessageW($h,0x201,[IntPtr]1,(XY 260 300)); [void][N]::PostMessageW($h,0x202,[IntPtr]0,(XY 359 349)) } } finally { [void][N]::CloseClipboard() }
     Check "busy clipboard still saves the file" ($code -eq 2 -and (Test-Path $busy)) "exit $code" } else { Check "busy clipboard still saves the file" $false "could not hold the clipboard" }
@@ -159,14 +188,14 @@ try {
     # Started from the window the user last clicked, as a double-click in Explorer is. Real keys are sent only if the overlay has the focus.
     $prev=[N]::GetForegroundWindow(); $pos=[Windows.Forms.Cursor]::Position; $mid=New-Object Drawing.Point 800,600
     foreach ($try in @(@("Esc",0x1B,1),@("F",0x46,0))) {
-      $before = @(Get-ChildItem $shots -Filter snip-*.png | % FullName); [Windows.Forms.Cursor]::Position=$mid
+      $real="$outDir\real.png"; Remove-Item $real -ErrorAction SilentlyContinue; [Windows.Forms.Cursor]::Position=$mid
       if ([N]::WindowFromPoint($mid) -eq $form.Handle) { [N]::mouse_event(2,0,0,0,[IntPtr]::Zero); [N]::mouse_event(4,0,0,0,[IntPtr]::Zero); Pump 300 }
-      Start-Process $exe; $h=[IntPtr]::Zero; $t=[Diagnostics.Stopwatch]::StartNew()
+      Start-Process $exe -ArgumentList $real; $h=[IntPtr]::Zero; $t=[Diagnostics.Stopwatch]::StartNew()
       while ($t.ElapsedMilliseconds -lt 6000) { Pump 30; $h=[N]::FindWindowW("Static","Lancet"); if ($h -ne [IntPtr]::Zero -and [N]::IsWindowVisible($h)) { break } }
       Pump 300; $owner=0; [void][N]::GetWindowThreadProcessId($h,[ref]$owner); if (-not $owner) { Check "real $($try[0]) key" $false "no overlay"; continue }
       $p=[Diagnostics.Process]::GetProcessById($owner); [void]$p.Handle
-      if ([N]::GetForegroundWindow() -eq $h) { [N]::keybd_event($try[1],0,0,[IntPtr]::Zero); [N]::keybd_event($try[1],0,2,[IntPtr]::Zero); $done=$p.WaitForExit(8000)
-        $new=@(Get-ChildItem $shots -Filter snip-*.png | ? { $before -notcontains $_.FullName }); Check "real $($try[0]) key" ($done -and $p.ExitCode -eq $try[2] -and $new.Count -eq (1-$try[2])) "exit $($p.ExitCode), $($new.Count) file"; $new | Remove-Item
+      if ([N]::GetForegroundWindow() -eq $h) { Press $try[1]; $done=$p.WaitForExit(8000)
+        $file=Test-Path $real; Check "real $($try[0]) key" ($done -and $p.ExitCode -eq $try[2] -and $file -eq ($try[2] -eq 0)) "exit $($p.ExitCode), file $file"
       } else { "SKIP real $($try[0]) key  overlay not in the foreground"; [void][N]::PostMessageW($h,0x100,[IntPtr]0x1B,[IntPtr]0); [void]$p.WaitForExit(3000) }
       if (-not $p.HasExited) { $p.Kill() } }
     [Windows.Forms.Cursor]::Position=$pos; [void][N]::SetForegroundWindow($prev) }
