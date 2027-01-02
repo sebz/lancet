@@ -7,6 +7,9 @@ const CAPTUREBLT: u32 = 0x40000000
 const SHORTCUT_MODIFIERS: u32 = 0x4003
 const SHORTCUT_KEY: u32 = 0x2C
 
+/// The argument Windows starts Lancet with at sign-in: no first picture.
+const BACKGROUND: str = "--background"
+
 /// A Win32 call that failed, with its `GetLastError` code.
 pub struct WinError {
     pub call: str
@@ -265,8 +268,7 @@ fn desktop_folder() -> str needs { Win32 } fails { WinError, std.sys.Utf16Invali
 
 /// The first argument, else Snips\snip-<local time>.png on the Desktop.
 fn output_path() -> str needs { Win32, std.sys.Env, std.sys.Clock, std.sys.Fs } fails { WinError, std.sys.IoError, std.sys.Utf16Invalid } {
-    let args = std.os.args()
-    if args.len() > 0 { return args[0].clone() }
+    if picture_path() is .Some(path) { return path }
     let desktop = desktop_folder()?
     let dir = "$desktop\\Snips"
     std.sys.Fs.make_dir_all(dir)?
@@ -322,17 +324,30 @@ fn snip() -> u8 needs { Win32, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sy
     }
 }
 
-/// Takes a picture, then stays to take one each time the shortcut is pressed. With a path, or when
-/// the shortcut is taken (by a Lancet already running, for example), it exits with `snip`'s code.
+/// The path given on the command line, if any.
+fn picture_path() -> Option<str> needs { std.sys.Env } {
+    let args = std.os.args()
+    if args.len() > 0 && args[0] != BACKGROUND { .Some(args[0].clone()) } else { .None }
+}
+
+/// Takes a picture, then stays in the tray. With a path, or when the shortcut is taken, it exits
+/// with `snip`'s code instead.
 pub fn main() -> u8 {
     provide { Win32, std.sys.Host } {
-        let stays = std.os.args().len() == 0 && Win32.register_hotkey(0, 1, SHORTCUT_MODIFIERS, SHORTCUT_KEY) != 0
-        let code = snip()
-        if !stays { return code }
-        let msg = WinMsg {}
-        while Win32.get_message(mut msg, 0, 0, 0) > 0 {
-            if msg.message == 0x0312 { let _ = snip() }
+        let args = std.os.args()
+        let background = args.len() > 0 && args[0] == BACKGROUND
+        let wants_to_stay = picture_path() is .None
+        if wants_to_stay && Win32.register_hotkey(0, 1, SHORTCUT_MODIFIERS, SHORTCUT_KEY) != 0 {
+            return try { stay(background)? } catch {
+                WinError { call, code } => {
+                    std.sys.Stdio.eprintln("lancet: $call failed, Win32 error $code")
+                    2
+                }
+            }
         }
-        0
+        let taken = wants_to_stay && !is_running()
+        let code: u8 = if background { 2 } else { snip() }
+        if taken { warn_shortcut_taken() }
+        code
     }
 }

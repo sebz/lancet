@@ -27,6 +27,16 @@ public static class N {
   [StructLayout(LayoutKind.Sequential)] public struct R { public int L,T,Rt,B; }
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out R r, int n);
   public static Rectangle Frame(IntPtr h) { R r; DwmGetWindowAttribute(h,9,out r,16); return Rectangle.FromLTRB(r.L,r.T,r.Rt,r.B); }
+  [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint key);
+  [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr h, int id);
+  [DllImport("user32.dll")] public static extern bool SendNotifyMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern uint RegisterWindowMessageW(string name);
+  public static void TaskbarCreated(IntPtr h) { SendNotifyMessageW(h, RegisterWindowMessageW("TaskbarCreated"), IntPtr.Zero, IntPtr.Zero); }
+  [StructLayout(LayoutKind.Sequential)] struct IconId { public int size; public IntPtr hwnd; public uint id; public Guid guid; }
+  [DllImport("shell32.dll")] static extern int Shell_NotifyIconGetRect(ref IconId i, out R r);
+  [DllImport("shell32.dll")] static extern bool Shell_NotifyIconW(uint action, byte[] data);
+  public static bool HasIcon(IntPtr h) { var i=new IconId{hwnd=h,id=1}; i.size=Marshal.SizeOf(i); R r; return Shell_NotifyIconGetRect(ref i, out r)==0; }
+  public static void DropIcon(IntPtr h) { var d=new byte[168]; d[0]=168; BitConverter.GetBytes(h.ToInt64()).CopyTo(d,8); d[16]=1; Shell_NotifyIconW(2,d); }
   [DllImport("user32.dll")] public static extern uint GetGuiResources(IntPtr process, uint kind);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
 }
@@ -170,6 +180,36 @@ try {
     $code = Snip $null { param($h) [void][N]::PostMessageW($h,0x100,[IntPtr]0x1B,[IntPtr]0) }
     Check "a second Lancet does not stay" ($code -eq 1) "exit $code"
   } finally { if (-not $p.HasExited) { $p.Kill() }; $front.Close(); $new | Remove-Item }
+  # The tray: clicks are sent as Windows sends them, and the menu is driven with keys.
+  function Tray($p) { $t=[Diagnostics.Stopwatch]::StartNew(); do { Pump 30; $h=[N]::FindWindowW("Static","Lancet tray"); $owner=0; [void][N]::GetWindowThreadProcessId($h,[ref]$owner) } while ($owner -ne $p.Id -and $t.ElapsedMilliseconds -lt 5000); if ($owner -eq $p.Id) { $h } else { [IntPtr]::Zero } }
+  function Choose($tray, $downs) {
+    [void][N]::SendNotifyMessageW($tray,0x8000,[IntPtr]1,[IntPtr]0x205); $t=[Diagnostics.Stopwatch]::StartNew()
+    do { Pump 30; $m=[N]::FindWindowW("#32768",[NullString]::Value) } while (-not [N]::IsWindowVisible($m) -and $t.ElapsedMilliseconds -lt 3000)
+    foreach ($k in @(0x28) * $downs + 0x0D) { [void][N]::PostMessageW($tray,0x100,[IntPtr]$k,[IntPtr]0); Pump 80 }; Pump 300 }
+  $run="HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"; $was=(Get-ItemProperty $run -ErrorAction SilentlyContinue).Lancet
+  Remove-ItemProperty $run Lancet -ErrorAction SilentlyContinue
+  $p = Start-Process $exe -ArgumentList "--background" -PassThru; [void]$p.Handle
+  try {
+    $tray = Tray $p; Pump 1000; $h=[N]::FindWindowW("Static","Lancet")
+    Check "--background starts without a picture" ($tray -ne [IntPtr]::Zero -and $h -eq [IntPtr]::Zero -and -not $p.HasExited) ""
+    if ([N]::FindWindowW("Shell_TrayWnd",[NullString]::Value) -eq [IntPtr]::Zero) { "SKIP tray icon  no taskbar here" } else {
+      $there=[N]::HasIcon($tray); [N]::DropIcon($tray); Pump 300; $dropped=-not [N]::HasIcon($tray); [N]::TaskbarCreated($tray); Pump 500
+      Check "the tray has the icon, also after the taskbar restarts" ($there -and $dropped -and [N]::HasIcon($tray)) "there $there, dropped $dropped, back $([N]::HasIcon($tray))" }
+    Press 0x11,0x12,0x2C; $h = Overlay $p; [void][N]::PostMessageW($h,0x100,[IntPtr]0x1B,[IntPtr]0); [void](Overlay $p -gone)
+    Check "the shortcut works after --background" ($h -ne [IntPtr]::Zero) ""
+    Choose $tray 1; $on=(Get-ItemProperty $run -ErrorAction SilentlyContinue).Lancet; Choose $tray 1; $off=(Get-ItemProperty $run -ErrorAction SilentlyContinue).Lancet
+    Check "the menu turns the start with Windows on and off" ($on -eq "`"$exe`" --background" -and $null -eq $off) "on: $on, off: $off"
+    Choose $tray 2; [void]$p.WaitForExit(3000)
+    Check "the menu quits" ($p.HasExited -and $p.ExitCode -eq 0) "exited $($p.HasExited)"
+  } finally { if (-not $p.HasExited) { $p.Kill() }; if ($was) { Set-ItemProperty $run Lancet $was } else { Remove-ItemProperty $run Lancet -ErrorAction SilentlyContinue } }
+  if (-not [N]::RegisterHotKey([IntPtr]::Zero,1,3,0x2C)) { Check "a taken shortcut shows a message" $false "could not take the shortcut" } else {
+    $p = Start-Process $exe -PassThru; [void]$p.Handle
+    try {
+      $h = Overlay $p; [void][N]::PostMessageW($h,0x100,[IntPtr]0x1B,[IntPtr]0); $t=[Diagnostics.Stopwatch]::StartNew()
+      do { Pump 30; $box=[N]::FindWindowW("#32770","Lancet") } while ($box -eq [IntPtr]::Zero -and $t.ElapsedMilliseconds -lt 5000)
+      [void][N]::PostMessageW($box,0x10,[IntPtr]0,[IntPtr]0); [void]$p.WaitForExit(3000)
+      Check "a taken shortcut shows a message" ($h -ne [IntPtr]::Zero -and $box -ne [IntPtr]::Zero -and $p.HasExited -and $p.ExitCode -eq 1) "exited $($p.HasExited)"
+    } finally { if (-not $p.HasExited) { $p.Kill() }; [void][N]::UnregisterHotKey([IntPtr]::Zero,1) } }
   $busy="$outDir\busy.png"; Remove-Item $busy -ErrorAction SilentlyContinue
   if ([N]::OpenClipboard($form.Handle)) { try { $code = Snip $busy { param($h) [void][N]::PostMessageW($h,0x201,[IntPtr]1,(XY 260 300)); [void][N]::PostMessageW($h,0x202,[IntPtr]0,(XY 359 349)) } } finally { [void][N]::CloseClipboard() }
     Check "busy clipboard still saves the file" ($code -eq 2 -and (Test-Path $busy)) "exit $code" } else { Check "busy clipboard still saves the file" $false "could not hold the clipboard" }
